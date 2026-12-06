@@ -1,0 +1,79 @@
+{
+  "entities": {
+    "User": {
+      "title": "User Profile",
+      "description": "Information about a registered user",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "description": "Unique identifier for the user" },
+        "displayName": { "type": "string", "description": "User's display name" },
+        "username": { "type": "string", "description": "User's unique username" },
+        "email": { "type": "string", "format": "email", "description": "User's email address" },
+        "photoURL": { "type": "string", "format": "uri", "description": "URL to the user's avatar" },
+        "status": { "type": "string", "enum": ["online", "offline"], "description": "User's current online status" },
+        "lastSeen": { "type": "string", "format": "date-time", "description": "Timestamp of the user's last activity" },
+        "bio": { "type": "string", "description": "User's biography" }
+      },
+      "required": ["uid", "displayName", "email"]
+    },
+    "ChatRoom": {
+      "title": "Chat Room",
+      "description": "A private chat room between two users",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier for the chat room" },
+        "participants": { "type": "array", "items": { "type": "string" }, "description": "List of user UIDs in the chat room" },
+        "lastMessage": { "type": "string", "description": "Content of the last message sent in the room" },
+        "lastMessageTimestamp": { "type": "string", "format": "date-time", "description": "Timestamp of the last message" }
+      },
+      "required": ["id", "participants"]
+    },
+    "Message": {
+      "title": "Message",
+      "description": "A message sent within a chat room",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier for the message" },
+        "senderId": { "type": "string", "description": "UID of the user who sent the message" },
+        "text": { "type": "string", "description": "Content of the message" },
+        "timestamp": { "type": "string", "format": "date-time", "description": "Timestamp of when the message was sent" },
+        "read": { "type": "boolean", "description": "Whether the message has been read" }
+      },
+      "required": ["senderId", "text", "timestamp"]
+    },
+    "Story": {
+      "title": "User Story",
+      "description": "A short-lived post that disappears after 24 hours",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "description": "Unique identifier for the story" },
+        "uid": { "type": "string", "description": "UID of the user who created the story" },
+        "authorName": { "type": "string", "description": "Display name of the author" },
+        "authorPhoto": { "type": "string", "format": "uri", "description": "Avatar URL of the author" },
+        "mediaUrl": { "type": "string", "format": "uri", "description": "URL to the image or video" },
+        "mediaType": { "type": "string", "enum": ["image", "video"], "description": "Type of media" },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Timestamp of creation" },
+        "expiresAt": { "type": "string", "format": "date-time", "description": "Timestamp when the story expires" }
+      },
+      "required": ["uid", "mediaUrl", "mediaType", "createdAt", "expiresAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": "User",
+      "description": "Stores user profile information"
+    },
+    "/chatRooms/{roomId}": {
+      "schema": "ChatRoom",
+      "description": "Stores private chat room metadata"
+    },
+    "/chatRooms/{roomId}/messages/{messageId}": {
+      "schema": "Message",
+      "description": "Stores messages within a specific chat room"
+    },
+    "/stories/{storyId}": {
+      "schema": "Story",
+      "description": "Stores short-lived user stories"
+    }
+  }
+}

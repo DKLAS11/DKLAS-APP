@@ -1,0 +1,200 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // ===============================================================
+    // Assumed Data Model
+    // ===============================================================
+    //
+    // Collection: users
+    // Document ID: userId (UID)
+    // Fields:
+    //   - uid: string (required, immutable)
+    //   - displayName: string (required, 1-100 chars)
+    //   - username: string (optional, 3-30 chars)
+    //   - email: string (required, email format)
+    //   - photoURL: string (optional, uri format, max 1000 chars)
+    //   - status: string (optional, enum: ["online", "offline"])
+    //   - lastSeen: string (optional, date-time format)
+    //   - bio: string (optional, max 500 chars)
+    //   - location: string (optional, max 100 chars)
+    //   - website: string (optional, max 200 chars)
+    //   - themeColor: string (optional, hex color format)
+    //   - socialLinks: map (optional)
+    //
+    // Collection: chatRooms
+    // Document ID: roomId (e.g., "uid1_uid2")
+    // Fields:
+    //   - id: string (required, immutable)
+    //   - participants: list (required, contains exactly 2 UIDs)
+    //   - lastMessage: string (optional, max 1000 chars)
+    //   - lastMessageTimestamp: string (optional, date-time format)
+    //
+    // Collection: chatRooms/{roomId}/messages
+    // Document ID: messageId
+    // Fields:
+    //   - id: string (required, immutable)
+    //   - senderId: string (required, immutable)
+    //   - text: string (required, 1-1000 chars)
+    //   - timestamp: string (required, date-time format, immutable)
+    //   - read: bool (optional)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Admin = a user document with role == 'admin'. Set it manually in the Firebase console.
+    function isAdmin() {
+      return isAuthenticated() &&
+        get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'user') == 'admin';
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function isDocOwner() {
+      return isAuthenticated() && request.auth.uid == resource.data.uid;
+    }
+
+    function isParticipant(participants) {
+      return isAuthenticated() && request.auth.uid in participants;
+    }
+
+    function isValidEmail(email) {
+      return email is string && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}$");
+    }
+
+    function isValidDateString(dateStr) {
+      return dateStr is string && dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}.*Z?$");
+    }
+
+    function uidUnchanged() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == request.auth.uid;
+    }
+
+    function uidNotModified() {
+      return !('uid' in request.resource.data) || request.resource.data.uid == resource.data.uid;
+    }
+
+    function hasOnlyAllowedFields(allowedFields) {
+      return request.resource.data.keys().hasOnly(allowedFields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // ===============================================================
+    // Domain Validators
+    // ===============================================================
+    function isValidUser(data) {
+      let allowedFields = [
+        'uid', 'displayName', 'username', 'email', 'photoURL', 'status', 
+        'lastSeen', 'bio', 'location', 'website', 'themeColor', 'socialLinks',
+        'badges', 'role', 'cover'
+      ];
+      return data.keys().hasAll(['uid', 'displayName']) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             data.uid == request.auth.uid &&
+             data.displayName is string && data.displayName.size() > 0 && data.displayName.size() <= 100 &&
+             (!('email' in data) || isValidEmail(data.email)) &&
+             (!('username' in data) || (data.username is string && data.username.size() >= 3 && data.username.size() <= 30)) &&
+             (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 2000)) &&
+             (!('cover' in data) || (data.cover is string && data.cover.size() <= 2000)) &&
+             (!('status' in data) || data.status in ['online', 'offline']) &&
+             (!('lastSeen' in data) || isValidDateString(data.lastSeen)) &&
+             (!('bio' in data) || (data.bio is string && data.bio.size() <= 500)) &&
+             (!('location' in data) || (data.location is string && data.location.size() <= 100)) &&
+             (!('website' in data) || (data.website is string && data.website.size() <= 200)) &&
+             (!('themeColor' in data) || (data.themeColor is string && data.themeColor.matches("^#[0-9a-fA-F]{6}$"))) &&
+             (!('socialLinks' in data) || data.socialLinks is map) &&
+             (!('badges' in data) || data.badges is list) &&
+             (!('role' in data) || data.role in ['admin', 'user']);
+    }
+
+    function isValidChatRoom(data) {
+      let allowedFields = ['id', 'participants', 'lastMessage', 'lastMessageTimestamp'];
+      return data.keys().hasAll(['id', 'participants']) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             data.id is string &&
+             data.participants is list && data.participants.size() == 2 &&
+             request.auth.uid in data.participants &&
+             (!('lastMessage' in data) || (data.lastMessage is string && data.lastMessage.size() <= 1000)) &&
+             (!('lastMessageTimestamp' in data) || isValidDateString(data.lastMessageTimestamp));
+    }
+
+    function isValidMessage(data) {
+      let allowedFields = ['id', 'senderId', 'text', 'timestamp', 'read'];
+      return data.keys().hasAll(['senderId', 'text', 'timestamp']) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             data.senderId == request.auth.uid &&
+             data.text is string && data.text.size() > 0 && data.text.size() <= 1000 &&
+             isValidDateString(data.timestamp);
+    }
+
+    function isValidStory(data) {
+      let allowedFields = ['id', 'uid', 'authorName', 'authorPhoto', 'mediaUrl', 'mediaType', 'createdAt', 'expiresAt'];
+      return data.keys().hasAll(['uid', 'mediaUrl', 'mediaType', 'createdAt', 'expiresAt']) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             data.uid == request.auth.uid &&
+             (!('authorName' in data) || (data.authorName is string && data.authorName.size() <= 100)) &&
+             (!('authorPhoto' in data) || (data.authorPhoto is string && data.authorPhoto.size() <= 2000)) &&
+             data.mediaUrl is string && data.mediaUrl.size() > 0 && data.mediaUrl.size() <= 2000 &&
+             data.mediaType in ['image', 'video'] &&
+             isValidDateString(data.createdAt) &&
+             isValidDateString(data.expiresAt);
+    }
+
+    // ===============================================================
+    // Rules
+    // ===============================================================
+
+    // Users collection
+    match /users/{userId} {
+      allow read: if isAuthenticated();
+      allow create: if isOwner(userId) && isValidUser(request.resource.data) && request.resource.data.get('role', 'user') == 'user';
+      allow update: if (isOwner(userId) || isAdmin()) && isValidUser(request.resource.data) && uidNotModified() &&
+                       (isAdmin() || request.resource.data.get('role', 'user') == resource.data.get('role', 'user'));
+    }
+
+    // Per-user private data (posts, playlists, likes, group chats)
+    match /userData/{userId} {
+      allow read, delete: if isOwner(userId);
+      allow create, update: if isOwner(userId) &&
+        request.resource.data.keys().hasOnly(['json', 'updatedAt']) &&
+        request.resource.data.json is string && request.resource.data.json.size() < 450000;
+    }
+
+    // ChatRooms collection
+    match /chatRooms/{roomId} {
+      allow read: if isAuthenticated() && request.auth.uid in resource.data.participants;
+      allow create: if isAuthenticated() && isValidChatRoom(request.resource.data);
+      allow update: if isAuthenticated() && request.auth.uid in resource.data.participants && 
+                       isValidChatRoom(request.resource.data) &&
+                       areImmutableFieldsUnchanged(['id', 'participants']);
+
+      // Messages subcollection
+      match /messages/{messageId} {
+        allow read: if isAuthenticated() && request.auth.uid in get(/databases/$(database)/documents/chatRooms/$(roomId)).data.participants;
+        allow create: if isAuthenticated() && 
+                       request.auth.uid in get(/databases/$(database)/documents/chatRooms/$(roomId)).data.participants &&
+                       isValidMessage(request.resource.data);
+        allow update: if isAuthenticated() && 
+                       request.auth.uid in get(/databases/$(database)/documents/chatRooms/$(roomId)).data.participants &&
+                       request.resource.data.diff(resource.data).affectedKeys().hasOnly(['read']);
+      }
+    }
+
+    // Stories collection
+    match /stories/{storyId} {
+      allow read: if isAuthenticated();
+      allow create: if isAuthenticated() && isValidStory(request.resource.data);
+      allow delete: if isAuthenticated() && resource.data.uid == request.auth.uid;
+    }
+  }
+}

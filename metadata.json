@@ -1,0 +1,5 @@
+{
+  "name": "DKLAS",
+  "description": "منصة اجتماعية تجمع بين الدردشة، الفيديوهات القصيرة، والمجتمعات. | A social platform combining chat, short videos, and communities.",
+  "requestFramePermissions": ["camera", "microphone"]
+}
